@@ -46,17 +46,27 @@
   .tile.primary small { color: #2a8f98; }
   /* Blog へのリンク (data-dive) を押したとき: 水面から深海へ潜ってからページを移る。暗くなる幕と、上へ流れる泡。
      幕の最後の色はブログの背景 (#020a14) にそろえ、ブログ側は同じ色から明けていく (blog の Base.astro) */
-  .dive { position: fixed; inset: 0; z-index: 50; pointer-events: none; overflow: hidden; opacity: 0;
-    background: linear-gradient(to bottom, rgba(11,79,92,0) 0%, rgba(6,40,56,0.85) 35%, #020a14 70%) 0 0 / 100% 300% no-repeat; }
-  .dive.on { pointer-events: auto; animation: dive-dark 1.2s cubic-bezier(0.55, 0, 0.75, 0.4) forwards; }
-  @keyframes dive-dark { 0% { opacity: 0; background-position: 0 0; } 25% { opacity: 1; } 100% { opacity: 1; background-position: 0 100%; } }
+  /* なめらかに動かすため、動かすのは transform と opacity だけにする (背景の位置や blur は毎フレーム描き直しになる)。
+     グラデーションは画面 3 枚分の高さの ::before に描き、上の 1 枚分から下の 1 枚分まで transform で送る */
+  .dive { position: fixed; inset: 0; z-index: 50; pointer-events: none; overflow: hidden; opacity: 0; }
+  .dive::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 300%; will-change: transform;
+    background: linear-gradient(to bottom, rgba(11,79,92,0) 0%, rgba(6,40,56,0.85) 35%, #020a14 66%); }
+  .dive.on { pointer-events: auto; animation: dive-in 0.3s ease-out forwards; }
+  .dive.on::before { animation: dive-dark 1.2s cubic-bezier(0.45, 0, 0.55, 1) forwards; }
+  @keyframes dive-in { to { opacity: 1; } }
+  @keyframes dive-dark { to { transform: translateY(-66.667%); } }
   .dive i { position: absolute; bottom: -20px; border-radius: 50%; border: 1px solid rgba(214,247,252,0.7); background: radial-gradient(circle at 35% 35%, rgba(255,255,255,0.5), rgba(255,255,255,0.05) 60%);
-    animation: dive-bubble var(--t) cubic-bezier(0.3, 0, 0.6, 1) var(--d) forwards; opacity: 0; }
+    animation: dive-bubble var(--t) cubic-bezier(0.3, 0, 0.6, 1) var(--d) forwards; opacity: 0; will-change: transform, opacity; }
   @keyframes dive-bubble { 0% { opacity: 0; transform: translate(0, 0); } 15% { opacity: 0.9; } 100% { opacity: 0; transform: translate(var(--x), -115vh); } }
   .dive b { position: absolute; left: 50%; bottom: 14vh; transform: translateX(-50%); font: 400 11px/1 var(--font-m, monospace); letter-spacing: 0.32em; color: rgba(127,227,245,0.85); opacity: 0;
     animation: dive-depth 1.2s ease forwards; }
   @keyframes dive-depth { 0%, 30% { opacity: 0; } 60%, 100% { opacity: 1; } }
-  body.diving .page { transition: transform 1.2s cubic-bezier(0.55, 0, 0.75, 0.4), filter 1.2s ease; transform: translateY(-18vh) scale(0.97); filter: blur(3px); }
+  /* ブログから浮上してきたとき (下の script が body に .arrive を付ける): ブログ側の幕の最後の色 (#2f9aa6) で覆っておき、
+     水面 (water.js) が描き始めてから .lit で薄れさせる。先に薄れると、水面がまだない画面が見えてからパッと切り替わる。
+     .page は動かさない (water.js はガラス板の位置を読み込み時に測るので、動かすと板がずれたまま残る) */
+  body.arrive::after { content: ""; position: fixed; inset: 0; z-index: 50; pointer-events: none; background: #2f9aa6; transition: opacity 0.9s ease-out, visibility 0s 0.9s; }
+  body.arrive.lit::after { opacity: 0; visibility: hidden; }
+  body.diving .page { transition: transform 1.2s cubic-bezier(0.45, 0, 0.55, 1), opacity 1.2s ease; transform: translateY(-18vh); opacity: 0.4; will-change: transform, opacity; }
   @media (max-width: 640px) {
     .avatar { width: 150px; height: 150px; }
     h1 { font-size: 9.5vw; font-variation-settings: "wdth" 120; letter-spacing: 0; }
@@ -72,6 +82,20 @@
 </head>
 <body>
   <script>if (new URLSearchParams(location.search).get('og')) document.body.classList.add('og');</script>
+  <script>
+    // blog.mozumasu.com から来たとき (向こうで浮上してきた): 水面の色から明けていく。動きを減らす設定のときは出さない
+    try {
+      if (new URL(document.referrer).origin === "https://blog.mozumasu.com" && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+        document.body.classList.add("arrive");
+    } catch {}
+    if (document.body.classList.contains("arrive")) {
+      // water.js (defer) は DOMContentLoaded の前に動き、次のフレームから水面を描く。2 フレーム待ってから明ける。
+      // WebGL が使えないなどで描かなくても、1.5 秒で明ける
+      const lit = () => document.body.classList.add("lit");
+      addEventListener("DOMContentLoaded", () => requestAnimationFrame(() => requestAnimationFrame(lit)));
+      setTimeout(lit, 1500);
+    }
+  </script>
   <canvas id="water" class="bg" aria-hidden="true"></canvas>
   <div class="scrim bg" aria-hidden="true"></div>
 
