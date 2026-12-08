@@ -44,7 +44,19 @@
     display: flex; flex-direction: column; gap: 8px; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 500; }
   .tile small { font-size: 10px; letter-spacing: 0.06em; text-transform: none; color: rgba(255,255,255,0.85); font-weight: 300; }
   .tile.primary small { color: #2a8f98; }
-  .tile.soon { opacity: 0.75; cursor: default; }
+  /* Blog へのリンク (data-dive) を押したとき: 水面から深海へ潜ってからページを移る。暗くなる幕と、上へ流れる泡。
+     幕の最後の色はブログの背景 (#020a14) にそろえ、ブログ側は同じ色から明けていく (blog の Base.astro) */
+  .dive { position: fixed; inset: 0; z-index: 50; pointer-events: none; overflow: hidden; opacity: 0;
+    background: linear-gradient(to bottom, rgba(11,79,92,0) 0%, rgba(6,40,56,0.85) 35%, #020a14 70%) 0 0 / 100% 300% no-repeat; }
+  .dive.on { pointer-events: auto; animation: dive-dark 1.2s cubic-bezier(0.55, 0, 0.75, 0.4) forwards; }
+  @keyframes dive-dark { 0% { opacity: 0; background-position: 0 0; } 25% { opacity: 1; } 100% { opacity: 1; background-position: 0 100%; } }
+  .dive i { position: absolute; bottom: -20px; border-radius: 50%; border: 1px solid rgba(214,247,252,0.7); background: radial-gradient(circle at 35% 35%, rgba(255,255,255,0.5), rgba(255,255,255,0.05) 60%);
+    animation: dive-bubble var(--t) cubic-bezier(0.3, 0, 0.6, 1) var(--d) forwards; opacity: 0; }
+  @keyframes dive-bubble { 0% { opacity: 0; transform: translate(0, 0); } 15% { opacity: 0.9; } 100% { opacity: 0; transform: translate(var(--x), -115vh); } }
+  .dive b { position: absolute; left: 50%; bottom: 14vh; transform: translateX(-50%); font: 400 11px/1 var(--font-m, monospace); letter-spacing: 0.32em; color: rgba(127,227,245,0.85); opacity: 0;
+    animation: dive-depth 1.2s ease forwards; }
+  @keyframes dive-depth { 0%, 30% { opacity: 0; } 60%, 100% { opacity: 1; } }
+  body.diving .page { transition: transform 1.2s cubic-bezier(0.55, 0, 0.75, 0.4), filter 1.2s ease; transform: translateY(-18vh) scale(0.97); filter: blur(3px); }
   @media (max-width: 640px) {
     .avatar { width: 150px; height: 150px; }
     h1 { font-size: 9.5vw; font-variation-settings: "wdth" 120; letter-spacing: 0; }
@@ -69,7 +81,7 @@
       <a class="brand" href="/" aria-current="page"><img src="/icon-64.png" alt="" width="28" height="28"><span>mozumasu</span></a>
       <nav class="top" aria-label="sites">
         <a href="https://talks.mozumasu.com/">Talks</a><span aria-hidden="true">/</span>
-        <span title="coming soon">Blog</span><span aria-hidden="true">/</span>
+        <a href="https://blog.mozumasu.com/" data-dive>Blog</a><span aria-hidden="true">/</span>
         <a href="https://x.com/mozumasu" rel="me">X</a><span aria-hidden="true">/</span>
         <a href="https://github.com/mozumasu" rel="me">GitHub</a>
       </nav>
@@ -82,7 +94,7 @@
       <p class="lede"><b>CLI</b>と<b>キーボード</b>のオタク。<br>X <a href="https://x.com/mozumasu" rel="me"><b>@mozumasu</b></a> · GitHub <a href="https://github.com/mozumasu" rel="me"><b>mozumasu</b></a></p>
       <nav class="tiles" aria-label="sites">
         <a class="tile glass primary" href="https://talks.mozumasu.com/">Talks <small>talks.mozumasu.com</small></a>
-        <span class="tile glass soon" aria-disabled="true">Blog <small>coming soon</small></span>
+        <a class="tile glass" href="https://blog.mozumasu.com/" data-dive>Blog <small>blog.mozumasu.com</small></a>
         <a class="tile glass" href="https://x.com/mozumasu" rel="me">X <small>@mozumasu</small></a>
         <a class="tile glass" href="https://github.com/mozumasu" rel="me">GitHub <small>mozumasu</small></a>
       </nav>
@@ -97,7 +109,7 @@
 
     <footer>
       <div>© 2026 mozumasu</div>
-      <div><a href="https://talks.mozumasu.com/">talks.mozumasu.com</a> · blog.mozumasu.com</div>
+      <div><a href="https://talks.mozumasu.com/">talks.mozumasu.com</a> · <a href="https://blog.mozumasu.com/" data-dive>blog.mozumasu.com</a></div>
     </footer>
   </div>
 
@@ -143,6 +155,45 @@
         document.dispatchEvent(new Event("glasschange"));
       });
     }
+  })();
+</script>
+<script>
+  // Blog へのリンクで潜る (CSS は上の .dive)。新しいタブで開くときと、動きを減らす設定のときは、そのまま移る
+  (() => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const DURATION = 1200;
+    let dive;
+    const reset = () => { dive?.remove(); dive = undefined; document.body.classList.remove("diving"); };
+    // 戻るボタンで bfcache から戻ったとき、潜ったままの画面を消す
+    addEventListener("pageshow", (e) => { if (e.persisted) reset(); });
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest?.("a[data-dive]");
+      if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      if (dive) return;
+      dive = Object.assign(document.createElement("div"), { className: "dive" });
+      dive.setAttribute("aria-hidden", "true");
+      for (let n = 0; n < 28; n++) {
+        const size = 4 + Math.random() * 14;
+        const b = document.createElement("i");
+        b.style.cssText = `left:${Math.random() * 100}%;width:${size}px;height:${size}px;--x:${(Math.random() - 0.5) * 80}px;--t:${700 + Math.random() * 600}ms;--d:${Math.random() * 500}ms`;
+        dive.appendChild(b);
+      }
+      // 深さの表示: 潜っている間に 1.5 m から 200 m まで数える
+      const depth = dive.appendChild(document.createElement("b"));
+      document.body.appendChild(dive);
+      document.body.classList.add("diving");
+      requestAnimationFrame(() => dive.classList.add("on"));
+      const t0 = performance.now();
+      const tick = (now) => {
+        if (!dive) return;
+        const p = Math.min(1, (now - t0) / DURATION);
+        depth.textContent = `DEPTH ${(1.5 + 198.5 * p * p).toFixed(1)} m`;
+        if (p < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      setTimeout(() => { location.href = a.href; }, DURATION);
+    });
   })();
 </script>
 <script src="/water.js" defer></script>
